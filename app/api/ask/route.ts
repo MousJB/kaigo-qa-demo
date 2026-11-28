@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
+import { audit, citationsValid, findTeam, maskPII, takeQuota, type AuditEntry } from "@/lib/enterprise";
 
 export const runtime = "nodejs";
 
@@ -35,9 +36,51 @@ type Source = {
 };
 
 export async function POST(req: NextRequest) {
+  if (process.env.ENTERPRISE_MODE !== "1") return answerQuestion(req, (q) => q);
+
+  const started = Date.now();
+  const team = findTeam(req.headers.get("x-team-key"), process.env.ENTERPRISE_KEYS);
+  if (!team) {
+    return NextResponse.json({ error: "チームキーが無効です。" }, { status: 401 });
+  }
+  const entry: AuditEntry = { team: team.team, status: 200, outcome: "answered", piiMasked: 0, sources: 0, latencyMs: 0 };
+  const log = () => audit({ ...entry, latencyMs: Date.now() - started });
+
+  if (!takeQuota(team)) {
+    Object.assign(entry, { status: 429, outcome: "quota" });
+    log();
+    return NextResponse.json({ error: "本日の利用上限に達しました。" }, { status: 429 });
+  }
+
+  // Masked before the embedding call and the LLM call: neither sees personal data.
+  const response = await answerQuestion(req, (q) => {
+    const masked = maskPII(q);
+    entry.piiMasked = masked.count;
+    return masked.text;
+  });
+  const data = await response.json();
+  entry.status = response.status;
+  entry.sources = data.sources?.length ?? 0;
+
+  if (!response.ok) {
+    entry.outcome = "error";
+  } else if (data.answer === NOT_FOUND_ANSWER) {
+    entry.outcome = "not_found";
+  } else if (!citationsValid(data.answer, entry.sources)) {
+    // An answer without a verifiable citation is not shown.
+    entry.outcome = "uncited_rejected";
+    log();
+    return NextResponse.json({ answer: NOT_FOUND_ANSWER, sources: [] });
+  }
+  log();
+  return NextResponse.json(data, { status: response.status });
+}
+
+async function answerQuestion(req: NextRequest, prepare: (question: string) => string) {
   try {
     const body = await req.json().catch(() => null);
-    const question = typeof body?.question === "string" ? body.question.trim() : "";
+    const raw = typeof body?.question === "string" ? body.question.trim() : "";
+    const question = raw ? prepare(raw) : "";
 
     if (!question) {
       return NextResponse.json({ error: "質問を入力してください。" }, { status: 400 });
@@ -117,9 +160,10 @@ export async function POST(req: NextRequest) {
     const userPrompt = `# 資料の抜粋\n${excerptsText}\n\n# 質問\n${question}`;
 
     // 4. LLM (OpenRouter) に回答を生成させる
+    // LLM_BASE_URL can point at llm-gateway-jp (then set LLM_API_KEY to a gateway team key).
     const openrouter = new OpenAI({
-      apiKey: openrouterKey,
-      baseURL: "https://openrouter.ai/api/v1",
+      apiKey: process.env.LLM_API_KEY || openrouterKey,
+      baseURL: process.env.LLM_BASE_URL || "https://openrouter.ai/api/v1",
     });
 
     let answer: string;

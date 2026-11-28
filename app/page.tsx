@@ -15,6 +15,8 @@ type Source = {
   similarity: number;
 };
 
+const ENTERPRISE = process.env.NEXT_PUBLIC_ENTERPRISE_MODE === "1";
+
 const EXAMPLE_QUESTIONS = [
   "喀痰吸引とはどのような行為ですか？",
   "経管栄養が必要になるのはどのような場合ですか？",
@@ -46,6 +48,7 @@ function renderAnswer(answer: string, sources: Source[]) {
 
 export default function Home() {
   const [question, setQuestion] = useState("");
+  const [teamKey, setTeamKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
@@ -63,7 +66,7 @@ export default function Home() {
     try {
       const res = await fetch("/api/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(ENTERPRISE && { "X-Team-Key": teamKey }) },
         body: JSON.stringify({ question: trimmed }),
       });
       const data = await res.json();
@@ -113,6 +116,17 @@ export default function Home() {
         </header>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          {ENTERPRISE && (
+            <input
+              type="password"
+              value={teamKey}
+              onChange={(e) => setTeamKey(e.target.value)}
+              placeholder="チームキー"
+              aria-label="チームキー"
+              autoComplete="off"
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            />
+          )}
           <label htmlFor="question" className="text-sm font-medium text-slate-700">
             質問を入力してください
           </label>

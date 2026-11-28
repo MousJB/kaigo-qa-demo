@@ -1,5 +1,7 @@
 # Care Documents Q&A with Citations (Prototype)
 
+> **The online demo is currently offline** (its database is unavailable). The code and setup steps below still apply.
+
 *[日本語版はこちら / Japanese version here](README.md)*
 
 A prototype demo that answers questions about elderly/disability care

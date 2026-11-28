@@ -66,6 +66,21 @@ flowchart TD
     end
 ```
 
+## Enterprise mode
+
+Off by default. Set `ENTERPRISE_MODE=1` and `NEXT_PUBLIC_ENTERPRISE_MODE=1` (the latter at build time).
+
+| Control | Behaviour |
+|---|---|
+| Team keys | `X-Team-Key` checked against `ENTERPRISE_KEYS`; 401 otherwise. |
+| Daily quota | Requests per team, resets 00:00 JST, 429 beyond it. |
+| PII masking | Phone, email and postal code are masked before the embedding call and the LLM call. |
+| Citation guard | An answer with no citation, or citing an excerpt that does not exist, is replaced by 「資料に記載がありません。」. |
+| Audit log | One JSON line per request: team, status, outcome, masked count, latency. No question or answer text. |
+| Gateway | `LLM_BASE_URL` can point the answer model at [llm-gateway-jp](https://github.com/MousJB/llm-gateway-jp). Embeddings still go to OpenRouter directly. |
+
+`npm test` covers these functions. They have **not been exercised end to end** against Supabase and a live model. Limits: names and addresses are not masked, and the quota counter is per server instance.
+
 ## Setup
 
 ### 1. Prerequisites
